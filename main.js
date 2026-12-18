@@ -1,70 +1,84 @@
+// Курси НБУ: скільки гривень коштує 1 одиниця валюти
+const API = "https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json";
+const CODES = ["USD", "EUR", "PLN"];
+
 const refs = {
-	usdEl: document.querySelector('[data-value="USD"]'),
-	eurEl: document.querySelector('div[data-value="EUR"]'),
-	uahEl: document.querySelector('div[data-value="UAH"]'),
-giveEl: document.querySelector("#give-value"),
-takeEl: document.querySelector("#take-value"),
-selectEl: document.querySelector("#select")
-}
+  giveEl: document.querySelector("#give-value"),
+  takeEl: document.querySelector("#take-value"),
+  selectEl: document.querySelector("#select"),
+  dateEl: document.querySelector("#rate-date"),
+};
+
+const rates = {};
 
 refs.giveEl.addEventListener("input", onGiveInput);
 refs.takeEl.addEventListener("input", onTakeInput);
-refs.selectEl.addEventListener("input", onSelectInput);
+refs.selectEl.addEventListener("change", onGiveInput);
 
-const rates= {
-}
+init();
 
-getCurrencies().then(setExchangeRate);
+async function init() {
+  try {
+    const [today, previous] = await Promise.all([
+      fetchRates(),
+      fetchRates(yesterday()),
+    ]);
 
+    CODES.forEach((code) => {
+      const current = today[code];
+      if (!current) return;
+      rates[code] = current.rate;
 
-async function getCurrencies() {
-	try {
-	const response = await fetch("https://www.cbr-xml-daily.ru/daily_json.js");
-	const currencies = await response.json();
+      const el = document.querySelector(`[data-value="${code}"]`);
+      el.textContent = current.rate.toFixed(2);
 
-		   rates.UAH = currencies.Valute.UAH.Value;
-			rates.USD = currencies.Valute.USD.Value;
-		   rates.EUR = currencies.Valute.EUR.Value;
+      const prev = previous[code];
+      if (prev && prev.rate !== current.rate) {
+        el.classList.add(current.rate > prev.rate ? "top" : "bottom");
+      }
+    });
 
-	return currencies;
+    const anyRate = today[CODES[0]];
+    if (anyRate) refs.dateEl.textContent = `Курс НБУ на ${anyRate.exchangedate}`;
   } catch (error) {
-    console.log(error.message);
+    refs.dateEl.textContent = "Не вдалося завантажити курси. Спробуйте пізніше.";
+    console.error(error);
   }
 }
 
-function setExchangeRate(currencies) {
-	const {USD, EUR, UAH} = currencies.Valute;
-
-refs.usdEl.textContent = USD.Value.toFixed(2);
-refs.eurEl.textContent = EUR.Value.toFixed(2);
-refs.uahEl.textContent = UAH.Value.toFixed(2);
-
-rateDirection(USD, refs.usdEl)
-rateDirection(EUR, refs.eurEl)
-rateDirection(UAH, refs.uahEl)
-
+async function fetchRates(date) {
+  const url = date ? `${API}&date=${date}` : API;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const list = await response.json();
+  return Object.fromEntries(list.map((item) => [item.cc, item]));
 }
 
-function rateDirection(currency, element) {
-	if(currency.Previous > currency.Value){
-element.classList.add("bottom")
-	} else {
-		element.classList.add("top")
-	}
+function yesterday() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 }
 
-function onGiveInput(e) {
-	let currentCurrency = refs.selectEl.value;
-
-			refs.takeEl.value = parseFloat(refs.giveEl.value / rates[currentCurrency]).toFixed(2);
+function currentRate() {
+  return rates[refs.selectEl.value];
 }
 
-function onTakeInput(e) {
-	let currentCurrency = refs.selectEl.value;
-
-			refs.giveEl.value = parseFloat(refs.takeEl.value * rates[currentCurrency]).toFixed(2);
+function onGiveInput() {
+  const rate = currentRate();
+  if (!rate || refs.giveEl.value === "") {
+    refs.takeEl.value = "";
+    return;
+  }
+  refs.takeEl.value = (Number(refs.giveEl.value) / rate).toFixed(2);
 }
 
-function onSelectInput() {
-	onGiveInput()
+function onTakeInput() {
+  const rate = currentRate();
+  if (!rate || refs.takeEl.value === "") {
+    refs.giveEl.value = "";
+    return;
+  }
+  refs.giveEl.value = (Number(refs.takeEl.value) * rate).toFixed(2);
 }
